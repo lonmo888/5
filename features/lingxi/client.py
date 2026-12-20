@@ -5,6 +5,7 @@ Source: analysis/native-h5/index.Dawt31QT.js, Xs (payload), Vt (auth check).
 from __future__ import annotations
 
 import json
+import re
 import secrets
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
@@ -39,7 +40,11 @@ def verify_token(token: str) -> None:
         except ValueError as exc:
             raise LingxiError("登录验证服务返回格式不正确。") from exc
         if not isinstance(value, dict) or str(value.get("rtnCode")) != "0":
-            raise LingxiError("灵犀登录态未通过验证，请重新使用手机号和验证码登录。", authentication=True)
+            code = str(value.get("rtnCode", "unknown"))[:40] if isinstance(value, dict) else "invalid"
+            message = str(value.get("rtnMsg") or "")[:120] if isinstance(value, dict) else ""
+            message = re.sub(r"1[3-9]\d{9}", "1XXXXXXXXXX", message).strip()
+            detail = f"{code}：{message}" if message else code
+            raise LingxiError(f"灵犀登录态未通过验证（{detail}），请重新使用手机号和验证码登录。", authentication=True)
 
 
 def cookie_parameters(value: str) -> dict[str, str]:
