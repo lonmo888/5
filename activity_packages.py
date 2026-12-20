@@ -20,6 +20,31 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 
+try:
+    _isreserved = ntpath.isreserved
+except AttributeError:  # Python 3.12 (Android Chaquopy) 没有 ntpath.isreserved
+    _reserved_chars = frozenset(
+        {chr(i) for i in range(32)}
+        | {'"', '*', ':', '<', '>', '?', '|', '/', '\\'}
+    )
+    _reserved_names = frozenset(
+        {'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$'}
+        | {f'COM{c}' for c in '123456789\xb9\xb2\xb3'}
+        | {f'LPT{c}' for c in '123456789\xb9\xb2\xb3'}
+    )
+
+    def _is_reserved_name(name):
+        if name[-1:] in ('.', ' '):
+            return name not in ('.', '..')
+        if _reserved_chars.intersection(name):
+            return True
+        return name.partition('.')[0].rstrip(' ').upper() in _reserved_names
+
+    def _isreserved(path):
+        path = os.fsdecode(ntpath.splitroot(path)[2]).replace(ntpath.altsep, ntpath.sep)
+        return any(_is_reserved_name(name) for name in reversed(path.split(ntpath.sep)))
+
+
 FORMAT_VERSION = 1
 MAX_ARCHIVE = 16 * 1024 * 1024
 MAX_EXPANDED = 48 * 1024 * 1024
@@ -82,7 +107,7 @@ def read_manifest(folder, *, packaged=False):
     if (not isinstance(platform_id, str) or not ACTIVITY_ID.fullmatch(platform_id)
             or not isinstance(title, str) or not 1 <= len(title.strip()) <= 80
             or not isinstance(home, str) or not re.fullmatch(r'/[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*', home)
-            or not FOLDER_NAME.fullmatch(folder.name) or ntpath.isreserved(folder.name)
+            or not FOLDER_NAME.fullmatch(folder.name) or _isreserved(folder.name)
             or module != f'activities.{folder.name}.plugin' or type(temporary) is not bool
             or navigation not in ('main', 'checkin')):
         raise PlatformError('活动清单的标识、入口、目录或类型有误。')
@@ -98,7 +123,7 @@ def read_manifest(folder, *, packaged=False):
 def _valid_member(parts):
     return all(part and not part.startswith('.') and not part.endswith((' ', '.'))
                and not any(char in '<>:"\\|?*' or ord(char) < 32 for char in part)
-               and not ntpath.isreserved(part) and len(part) <= 160 for part in parts)
+               and not _isreserved(part) and len(part) <= 160 for part in parts)
 
 
 def _portable_file(parts):
